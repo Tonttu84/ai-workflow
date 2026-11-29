@@ -20,7 +20,15 @@ Checked in a cloud session: the owner loop and the counting (unit tests), the wo
 
 ## Setup, once (Linux or WSL 2 on Windows)
 
-1. Docker, Python 3.10 or later, git, and Claude Code logged in with the subscription (`claude`, then `/login`). On Linux and WSL the login is the file `~/.claude/.credentials.json`, which EvoClaw copies into each agent container.
+1. Docker, Python 3.10 or later, git, and Claude Code logged in with the subscription, in one of two ways. `run_build.py` stops before any container starts if it finds neither.
+   - A long-lived token: run `claude setup-token` once, then in each shell that runs builds read it in without echoing it or leaving it in the shell history:
+
+     ```bash
+     read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
+     ```
+
+     `run_build.py` passes it into each agent container by name only (`docker run -e CLAUDE_CODE_OAUTH_TOKEN`), so its value is never on a command line or in a log, and the simulated owner uses it too. In Claude Code it ranks above a stored login.
+   - A stored login (`claude`, then `/login`): on Linux and WSL it is the file `~/.claude/.credentials.json`, which EvoClaw copies into each agent container.
 2. EvoClaw and its data at the pinned version:
 
    ```bash

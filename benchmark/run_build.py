@@ -9,7 +9,9 @@ EvoClaw's one-shot agent call for the simulated owner's conversation
 (owner_loop.py), sets up the arm inside the container, counts clippy warnings
 before and after, and commits and tags the agent's work when the owner is done.
 
-Run it on a machine with Docker and internet, logged in to Claude Code, from
+Run it on a machine with Docker and internet, logged in to Claude Code
+(~/.claude/.credentials.json, or CLAUDE_CODE_OAUTH_TOKEN from
+`claude setup-token`, which is passed into the agent's container by name), from
 anywhere:
 
   python3 benchmark/run_build.py --evoclaw ~/EvoClaw \
@@ -31,6 +33,7 @@ import subprocess
 import sys
 import uuid
 from pathlib import Path
+from typing import Mapping
 
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
@@ -38,6 +41,7 @@ from owner_loop import Turn, last_result, run_exchange, turn_from_result  # noqa
 
 REPO = "burntsushi_ripgrep_14.1.1_15.0.0"
 WARNING = re.compile(r":\d+:\d+: warning: ")
+TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 
 
 def sh(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -98,7 +102,7 @@ class OwnerSession:
         self.cwd.mkdir(parents=True, exist_ok=True)
         self.config.mkdir(parents=True, exist_ok=True)
         creds = Path.home() / ".claude" / ".credentials.json"
-        if creds.exists() and not os.environ.get("CLAUDE_CODE_OAUTH_TOKEN"):
+        if creds.exists() and not os.environ.get(TOKEN):
             shutil.copy(creds, self.config / ".credentials.json")
             os.chmod(self.config / ".credentials.json", 0o600)
 
@@ -218,6 +222,39 @@ git tag -f agent-impl-{self._milestone}""")
         return True, sid.get("id", "")
 
 
+def login_problem(env: Mapping[str, str], home: Path) -> str | None:
+    """Why neither the owner nor the agent could log in, or None if one can."""
+    if env.get(TOKEN) or (home / ".claude" / ".credentials.json").exists():
+        return None
+    return (f"no Claude Code login: set {TOKEN} (from `claude setup-token`)"
+            f" or log in so that {home / '.claude' / '.credentials.json'} exists")
+
+
+def pass_token(framework, env: Mapping[str, str]) -> None:
+    """Make an EvoClaw framework pass the OAuth token into the agent's container.
+
+    EvoClaw itself only mounts ~/.claude/.credentials.json. The token goes by
+    name only (`-e NAME`), so Docker copies the value from this process's
+    environment and it never appears on a command line or in EvoClaw's logs.
+    """
+    if not env.get(TOKEN):
+        return
+    original = framework.get_container_env_vars
+
+    def with_token() -> list[str]:
+        args = original()
+        names = {value.split("=", 1)[0] for value in args[1::2]}
+        return args if TOKEN in names else [*args, "-e", TOKEN]
+    framework.get_container_env_vars = with_token
+
+
+def configure_runner(runner, env: Mapping[str, str]) -> None:
+    """Configure both framework objects EvoClaw built for one run: the one that
+    starts the container and the one that runs the agent in it."""
+    for framework in (runner.container_setup._framework, runner.agent_runner._framework):
+        pass_token(framework, env)
+
+
 def main() -> None:
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--evoclaw", type=Path, required=True, help="EvoClaw clone (its harness/ is imported)")
@@ -234,6 +271,9 @@ def main() -> None:
     p.add_argument("--cpus", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     p.add_argument("--version", default="v1.0.2", help="EvoClaw data and image version")
     args = p.parse_args()
+    problem = login_problem(os.environ, Path.home())
+    if problem:
+        sys.exit(problem)
 
     out = args.out / args.milestone / f"{args.arm}-{args.rep}"
     if (out / "exchange.json").exists():
@@ -254,6 +294,7 @@ def main() -> None:
         timeout_ms=int(args.timeout_hours * 3600_000), force=True,
         main_branch=meta.get("main_branch", "master"), reasoning_effort=args.effort,
         trial_name=f"{args.arm}-{args.rep}", max_retries=1)
+    configure_runner(runner, os.environ)
     runner.agent_runner = OwnerDrivenAgent(
         runner.agent_runner, container=runner.container_name, arm=args.arm,
         milestone=args.milestone, out=out,
