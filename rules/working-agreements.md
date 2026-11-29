@@ -44,6 +44,7 @@ The coordinator is the session talking with the owner. A subagent working from a
 - Locked tests (written first by a test writer and named in your brief) are never edited: make them pass. If one looks wrong, stop and report why.
 - Keep logic pure and IO at the edges; the clock and randomness are IO, so logic takes the time and the seed as arguments. No network in unit tests; use fakes and fixtures.
 - Every wait has a deadline: network calls, polling loops, test waits and CI jobs all time out. Every command you run has a time limit: the tool's timeout, `timeout` (or an equivalent) around anything that might hang, a deadline on background jobs instead of endless polling. Loops get an exit condition and an iteration or time cap, and no command waits for interactive input (use non-interactive flags).
+- Heavy local work (test suites, builds, mutation runs, containers, benchmarks) leaves the owner's machine usable: at most half the cores in all, parallel agents' runs included, and at a lowered priority where the platform allows (`nice`, which Git Bash maps to Windows' BelowNormal class). Most tools default to every core or all but one: set their worker count.
 
 ## Git
 

@@ -32,6 +32,8 @@ The feature below is built, with its tests. Your job is to attack those tests, n
 
 `<base>` is the commit before the feature. Scratch files go outside the worktree, named `<project>-<feature>-...`.
 
+Run it under `nice -n 10` on at most half the cores (the working agreements): StrykerJS `--concurrency 50%` (its default is all but one core above four); cargo-mutants `-j 2`, since each job's build and tests use many cores themselves, with `CARGO_BUILD_JOBS` at half the cores; mutmut documents no worker count (checked 2026-11-29), so run it niced and nothing else heavy beside it.
+
 - Rust (cargo-mutants): `git diff <base> > ../<project>-<feature>.diff && cargo mutants --in-diff ../<project>-<feature>.diff`. Exit 0: every mutant caught; 2: missed mutants; 3: timeouts; 4: the tests already fail. https://mutants.rs/in-diff.html, https://mutants.rs/exit-codes.html
 - TypeScript (StrykerJS): `npx stryker run --incremental --reporters clear-text,html --mutate "$(.ai-workflow/stryker-mutate-ranges.sh <base>)"`; the script, copied into the project by the ai-workflow `hooks/install.sh --gate` (or in the clone's `scripts/` where the project has no `.ai-workflow/`), turns the diff into line ranges, since StrykerJS has no diff mode. Stryker's exit status ignores survivors unless `thresholds.break` is set: read them from the clear-text report.
 - Python (mutmut 3; on Windows only inside WSL, since it needs `fork`): mutmut has no diff mode, so run it on each function the feature changed, `mutmut run "<module>.<function>*"`. `mutmut results` lists every mutant not killed, `mutmut show <name>` shows one; every one of them counts. https://mutmut.readthedocs.io/en/latest/
