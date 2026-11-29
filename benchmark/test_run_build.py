@@ -67,12 +67,20 @@ class ExactVersionTest(unittest.TestCase):
 
 
 class ConfigureRunnerTest(unittest.TestCase):
-    def test_both_framework_objects_get_the_token_and_the_version(self):
+    def test_both_framework_objects_get_the_version(self):
         runner = stand_in_runner()
         configure_runner(runner, PIN, {TOKEN: FAKE})
         for fw in (runner.container_setup._framework, runner.agent_runner._framework):
-            self.assertEqual(fw.get_container_env_vars(), BASE_ENV + ["-e", TOKEN])
             self.assertEqual(fw._agent_version, PIN)
+
+    def test_only_the_agent_runner_gets_the_token(self):
+        # docker run would store the value in the container's config, where
+        # docker inspect shows it; docker exec does not.
+        runner = stand_in_runner()
+        configure_runner(runner, PIN, {TOKEN: FAKE})
+        self.assertEqual(runner.agent_runner._framework.get_container_env_vars(),
+                         BASE_ENV + ["-e", TOKEN])
+        self.assertEqual(runner.container_setup._framework.get_container_env_vars(), BASE_ENV)
 
     def test_a_bad_version_configures_neither_object(self):
         runner = stand_in_runner()

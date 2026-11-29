@@ -27,7 +27,7 @@ Checked in a cloud session: the owner loop and the counting (unit tests), the wo
      read -rs CLAUDE_CODE_OAUTH_TOKEN && export CLAUDE_CODE_OAUTH_TOKEN
      ```
 
-     `run_build.py` passes it into each agent container by name only (`docker run -e CLAUDE_CODE_OAUTH_TOKEN`), so its value is never on a command line or in a log, and the simulated owner uses it too. In Claude Code it ranks above a stored login.
+     `run_build.py` passes it by name only (`-e CLAUDE_CODE_OAUTH_TOKEN`) to the `docker exec` that runs or resumes the agent, so its value is never on a command line or in a log, and never in the container's config, where `docker inspect` would show it; the simulated owner uses it too. In Claude Code it ranks above a stored login.
    - A stored login (`claude`, then `/login`): on Linux and WSL it is the file `~/.claude/.credentials.json`, which EvoClaw copies into each agent container.
 2. EvoClaw and its data at the pinned version:
 

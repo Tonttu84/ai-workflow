@@ -11,7 +11,7 @@ before and after, and commits and tags the agent's work when the owner is done.
 
 Run it on a machine with Docker and internet, logged in to Claude Code
 (~/.claude/.credentials.json, or CLAUDE_CODE_OAUTH_TOKEN from
-`claude setup-token`, which is passed into the agent's container by name), from
+`claude setup-token`, which is passed to the agent's `docker exec` by name), from
 anywhere:
 
   python3 benchmark/run_build.py --evoclaw ~/EvoClaw \
@@ -238,7 +238,7 @@ def login_problem(env: Mapping[str, str], home: Path) -> str | None:
 
 
 def pass_token(framework, env: Mapping[str, str]) -> None:
-    """Make an EvoClaw framework pass the OAuth token into the agent's container.
+    """Make an EvoClaw framework pass the OAuth token to its `docker exec` calls.
 
     EvoClaw itself only mounts ~/.claude/.credentials.json. The token goes by
     name only (`-e NAME`), so Docker copies the value from this process's
@@ -273,10 +273,16 @@ def configure_runner(runner, version: str, env: Mapping[str, str]) -> None:
     Both install exactly this Claude Code version: EvoClaw's single-milestone
     runner never sets one, so each container would get whatever the installer
     gives that day. An exact version also sets DISABLE_AUTOUPDATER=1.
+
+    Only the agent runner gets the token, for its `docker exec` of the agent's
+    run and resume: on `docker run` Docker would store the value in the
+    container's config, where `docker inspect` shows it. Nothing the container
+    setup runs needs the login (the init script installs the CLI and copies
+    files; `claude --version` needs none).
     """
     for framework in (runner.container_setup._framework, runner.agent_runner._framework):
         framework._agent_version = exact_version(version)
-        pass_token(framework, env)
+    pass_token(runner.agent_runner._framework, env)
 
 
 def main() -> None:
