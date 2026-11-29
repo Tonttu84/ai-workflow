@@ -12,6 +12,7 @@ Tools for the pilot in [`docs/benchmark-plan.md`](../docs/benchmark-plan.md): a 
 | `check_grader.py` | Checks the grader on a milestone with ripgrep's real change before any agent runs |
 | `count.py` | Turns the builds into one table of counts |
 | `test_*.py` | Tests with stand-ins for Claude Code and EvoClaw (`make test` runs them) |
+| `HANDOFF.md` | What a local session does next: setup, the checks, the pilot |
 
 ## What is checked and what is not
 
