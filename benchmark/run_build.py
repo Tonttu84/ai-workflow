@@ -276,6 +276,26 @@ def pass_token(framework, env: Mapping[str, str]) -> None:
     framework.get_container_env_vars = with_token
 
 
+def token_leaks(out: Path, env: Mapping[str, str]) -> list[Path]:
+    """The files under out that hold the token's value, or could not be read.
+
+    The agent runs with full permissions and the token in its environment,
+    and EvoClaw copies tool output into its logs, so one `env` by the agent
+    would put the value in a kept file. Nothing is scanned without a token.
+    """
+    token = env.get(TOKEN, "").encode()
+    if not token:
+        return []
+    found = []
+    for path in sorted(p for p in out.rglob("*") if p.is_file()):
+        try:
+            if token in path.read_bytes():
+                found.append(path)
+        except OSError:
+            found.append(path)
+    return found
+
+
 def exact_version(text: str) -> str:
     """The text if it is an exact x.y.z version, else ArgumentTypeError.
 
@@ -371,8 +391,15 @@ def main() -> None:
     take_over_agent(runner, args, os.environ, out,
                     OwnerSession(srs.read_text(), args.owner_model, out),
                     sh(["claude", "--version"]).stdout.strip())
-    result = runner.run()
+    try:
+        result = runner.run()
+    finally:  # also after a failed run: the agent may have run before it failed
+        leaks = token_leaks(out, os.environ)
+        for path in leaks:
+            print(f"{TOKEN}'s value is in, or could not be checked in: {path}", file=sys.stderr)
     print(json.dumps({"out": str(out), "resolved": getattr(result, "resolved", None)}, indent=2))
+    if leaks:
+        sys.exit("delete or clean the files above before sharing anything from this build")
 
 
 if __name__ == "__main__":

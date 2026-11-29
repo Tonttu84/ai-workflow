@@ -15,7 +15,7 @@ from unittest import mock
 import run_build
 from owner_loop import Turn
 from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version, found_version,
-                       login_problem, parse_args, pass_token, take_over_agent)
+                       login_problem, parse_args, pass_token, take_over_agent, token_leaks)
 
 FAKE = "fake-token-value"
 PIN = "2.1.326"
@@ -214,6 +214,34 @@ class TakeOverAgentTest(unittest.TestCase):
             summary = json.loads((Path(out) / "exchange.json").read_text())
         self.assertEqual(summary["agent_version"], "2.1.332")
         self.assertEqual(summary["agent_version_found"], "2.1.332")
+
+
+class TokenLeaksTest(unittest.TestCase):
+    def write(self, root, name, data: bytes):
+        path = Path(root) / name
+        path.parent.mkdir(parents=True, exist_ok=True)
+        path.write_bytes(data)
+        return path
+
+    def test_every_file_holding_the_value_is_listed_and_no_other(self):
+        with tempfile.TemporaryDirectory() as out:
+            log = self.write(out, "evoclaw/log/trace.md", f"$ env\nPATH=/bin\n{TOKEN}={FAKE}\n".encode())
+            tar = self.write(out, "evoclaw/evaluation/source_snapshot.tar",
+                             b"\0\x01binary" + FAKE.encode() + b"\xff\0")
+            self.write(out, "conversation.jsonl", b'{"who": "owner", "text": "DONE"}\n')
+            self.write(out, "exchange.json", f'{{"note": "{TOKEN} was set"}}'.encode())
+            self.assertEqual(sorted(token_leaks(Path(out), {TOKEN: FAKE})), sorted([log, tar]))
+
+    def test_a_clean_output_has_no_leaks(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.write(out, "a/b.txt", b"nothing here")
+            self.assertEqual(token_leaks(Path(out), {TOKEN: FAKE}), [])
+
+    def test_without_a_token_nothing_is_scanned(self):
+        with tempfile.TemporaryDirectory() as out:
+            self.write(out, "a.txt", FAKE.encode())
+            for env in ({}, {TOKEN: ""}):
+                self.assertEqual(token_leaks(Path(out), env), [])
 
 
 class LoginProblemTest(unittest.TestCase):
