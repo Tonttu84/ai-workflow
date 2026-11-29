@@ -4,12 +4,17 @@ Run: python3 -m unittest discover -s benchmark
 """
 
 import argparse
+import json
+import subprocess
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
+from unittest import mock
 
-from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version,
+import run_build
+from owner_loop import Turn
+from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version, found_version,
                        login_problem, pass_token)
 
 FAKE = "fake-token-value"
@@ -91,21 +96,66 @@ class ConfigureRunnerTest(unittest.TestCase):
             self.assertEqual(fw.get_container_env_vars(), BASE_ENV)
 
 
-class VersionCheckTest(unittest.TestCase):
-    def test_a_wrong_version_in_the_container_stops_the_build_before_the_owner_speaks(self):
-        owner_got = []
+class FoundVersionTest(unittest.TestCase):
+    def test_the_pinned_version_is_returned(self):
+        self.assertEqual(found_version("2.1.326 (Claude Code)\n", PIN), PIN)
 
-        def wrong_version():
-            raise RuntimeError("claude-code version mismatch: requested '2.1.326', found '2.1.332'")
-        with tempfile.TemporaryDirectory() as out:
-            agent = OwnerDrivenAgent(SimpleNamespace(), container="c", arm="bare", milestone="m",
-                                     owner=owner_got.append, out=Path(out), max_owner_messages=3,
-                                     check_version=wrong_version)
-            with self.assertRaises(SystemExit) as stop:
-                agent.run("EvoClaw's prompt")
-            self.assertIn("2.1.332", str(stop.exception.code))
-            self.assertEqual(owner_got, [])
-            self.assertFalse((Path(out) / "exchange.json").exists())
+    def test_another_version_is_rejected_naming_both(self):
+        with self.assertRaises(ValueError) as caught:
+            found_version("2.1.332 (Claude Code)\n", PIN)
+        self.assertIn("2.1.332", str(caught.exception))
+        self.assertIn(PIN, str(caught.exception))
+
+    def test_no_output_or_output_without_a_version_is_rejected(self):
+        for output in ("", "bash: line 1: claude: command not found\n", "Claude Code\n"):
+            with self.assertRaises(ValueError, msg=output):
+                found_version(output, PIN)
+
+
+def container_answering(version_output: str, returncode: int = 0):
+    """A stand-in for run_build.in_container: `claude --version` prints
+    version_output; every other script succeeds with no output."""
+    calls = []
+
+    def run(container, script, **kw):
+        calls.append(script)
+        if script == "claude --version":
+            if version_output is None:
+                raise subprocess.TimeoutExpired(script, kw.get("timeout", 0))
+            return subprocess.CompletedProcess([], returncode, version_output, "")
+        return subprocess.CompletedProcess([], 0, "", "")
+    return run, calls
+
+
+class VersionCheckTest(unittest.TestCase):
+    """OwnerDrivenAgent.run reads the agent's version in its container first."""
+
+    def build(self, out, owner):
+        return OwnerDrivenAgent(SimpleNamespace(log_dir=out), container="c", arm="bare",
+                                milestone="m", owner=owner, out=Path(out), max_owner_messages=3,
+                                agent_version=PIN)
+
+    def test_a_wrong_missing_or_hung_cli_stops_the_build_before_the_owner_speaks(self):
+        for output, code in (("2.1.332 (Claude Code)\n", 0), ("", 127), ("", 0), (None, 0)):
+            owner_got = []
+            container, calls = container_answering(output, code)
+            with tempfile.TemporaryDirectory() as out, \
+                    mock.patch.object(run_build, "in_container", container):
+                with self.assertRaises(SystemExit, msg=repr(output)):
+                    self.build(out, owner_got.append).run("EvoClaw's prompt")
+                self.assertEqual(owner_got, [])
+                self.assertEqual(calls, ["claude --version"])
+                self.assertFalse((Path(out) / "exchange.json").exists())
+
+    def test_the_pinned_cli_lets_the_build_run_and_is_recorded(self):
+        container, calls = container_answering("2.1.326 (Claude Code)\n")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(run_build, "in_container", container):
+            self.build(out, lambda text: Turn("STUCK")).run("EvoClaw's prompt")
+            summary = json.loads((Path(out) / "exchange.json").read_text())
+        self.assertEqual(calls[0], "claude --version")
+        self.assertEqual(summary["agent_version_found"], PIN)
+        self.assertEqual(summary["status"], "stuck")
 
 
 class LoginProblemTest(unittest.TestCase):

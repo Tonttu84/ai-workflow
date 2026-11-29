@@ -43,6 +43,7 @@ REPO = "burntsushi_ripgrep_14.1.1_15.0.0"
 WARNING = re.compile(r":\d+:\d+: warning: ")
 TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
 EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+VERSION_IN_OUTPUT = re.compile(r"\b([0-9]+\.[0-9]+\.[0-9]+)\b")
 AGENT_VERSION = "2.1.326"  # Claude Code's stable channel on 2026-11-29
 
 
@@ -161,14 +162,24 @@ def clippy_warnings(container: str) -> int | None:
     return len(WARNING.findall(res.stdout))
 
 
+def found_version(output: str, pin: str) -> str:
+    """The version in `claude --version`'s output if it is the pin, else ValueError."""
+    match = VERSION_IN_OUTPUT.search(output)
+    if not match:
+        raise ValueError(f"no Claude Code version in the agent's container: {output.strip()[-200:]!r}")
+    if match.group(1) != pin:
+        raise ValueError(f"the agent's container has Claude Code {match.group(1)}, not the pinned {pin}")
+    return match.group(1)
+
+
 class OwnerDrivenAgent:
     """Stands in for EvoClaw's AgentRunner: the first run() call holds the
     whole conversation; everything else is passed through."""
 
     def __init__(self, real, *, container: str, arm: str, milestone: str, owner: OwnerSession,
-                 out: Path, max_owner_messages: int, check_version):
+                 out: Path, max_owner_messages: int, agent_version: str):
         self._real = real
-        self._check_version = check_version
+        self._agent_version = agent_version
         self._container = container
         self._arm = arm
         self._milestone = milestone
@@ -186,14 +197,24 @@ class OwnerDrivenAgent:
         text = log.read_text(encoding="utf-8", errors="replace") if log.exists() else ""
         return turn_from_result(last_result(text))
 
+    def _pinned_version(self) -> str:
+        """The agent's Claude Code version, read in its container, or the build stops.
+
+        EvoClaw's single-milestone path never checks it, and its init script
+        only prints a failed or mismatched install. The stop is SystemExit:
+        EvoClaw catches an Exception here and would grade the untouched code.
+        """
+        try:
+            res = in_container(self._container, "claude --version", timeout=120)
+            return found_version(res.stdout if res.returncode == 0 else "", self._agent_version)
+        except (subprocess.TimeoutExpired, ValueError) as e:
+            sys.exit(f"stopping the build before the owner's first message: {e}")
+
     def run(self, prompt: str, session_id: str | None = None):
         if self._done:  # EvoClaw retried: never run a second conversation
             return False, session_id or ""
         self._done = True
-        try:
-            self._check_version()
-        except RuntimeError as e:  # EvoClaw would catch it and grade the untouched code
-            sys.exit(f"the agent's Claude Code is not the pinned version: {e}")
+        found = self._pinned_version()
         if self._arm == "workflow":
             setup_workflow_arm(self._container)
         before = clippy_warnings(self._container)
@@ -223,7 +244,7 @@ git tag -f agent-impl-{self._milestone}""")
         summary = json.loads(ex.to_json())
         summary.pop("log")
         summary.update(arm=self._arm, milestone=self._milestone, **self.settings,
-                       clippy_before=before, clippy_after=after,
+                       agent_version_found=found, clippy_before=before, clippy_after=after,
                        tagged=commit.returncode == 0)
         (self._out / "exchange.json").write_text(json.dumps(summary, indent=2))
         return True, sid.get("id", "")
@@ -331,8 +352,7 @@ def main() -> None:
         runner.agent_runner, container=runner.container_name, arm=args.arm,
         milestone=args.milestone, out=out,
         owner=OwnerSession(srs.read_text(), args.owner_model, out),
-        max_owner_messages=args.max_owner_messages,
-        check_version=lambda: runner.container_setup.get_agent_version(verify_requested=True))
+        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version)
     claude_version = sh(["claude", "--version"]).stdout.strip()
     runner.agent_runner.settings = dict(
         rep=args.rep, model=args.model, effort=args.effort, owner_model=args.owner_model,
