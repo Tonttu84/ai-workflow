@@ -11,19 +11,23 @@ The plan for idea 12 in `docs/ideas.md`, fixed before the first run (D187). It c
 ## The task set
 
 - EvoClaw (https://github.com/Hydrapse/EvoClaw, MIT), ripgrep 14.1.1→15.0.0: a real release replayed as a chain of milestones, each with a written spec (`SRS.md`) and graded in a separate container by the tests the real change added (fail-to-pass) and the existing tests that must keep passing (pass-to-pass). The agent's own test files are not graded. `docs/research/benchmark-task-sets.md` has the evidence.
-- The pilot takes the first 3 milestones of the dependency graph, in its order, read from the dataset's `dependencies.csv`. Their IDs are added here before the first run.
+- The pilot milestones (data and images at EvoClaw v1.0.2), with their hidden tests (fail-to-pass plus none-to-pass); each also has about 1,100 existing tests that must keep passing:
+  - `milestone_seed_5f5da48_1_sub-01`, nested alternates in glob patterns: 9 hidden.
+  - `milestone_seed_5f5da48_1_sub-02`, a toggle for unclosed character classes in globs, built on sub-01: 10 hidden.
+  - `milestone_seed_a6e0be3_1_sub-01`, moving the max-matches limit from the printer to the searcher: 8 hidden.
+- Each build starts from the milestone's real starting code, with future git history removed and the graded tests hidden (EvoClaw's single-milestone mode), not from the agent's own earlier work: so the only difference between two builds of a milestone is the arm, and sub-02 still builds on sub-01's real code (D191).
 - Docker is accepted on the owner's machine (D190).
 
 ## The two arms
 
-Both arms use the same Claude Code version (pinned and recorded), the same model and effort, and the same container image. Each build starts from an empty config directory, so the owner's own settings, hooks, plugins and MCP servers are in neither arm.
+Both arms use the same Claude Code version (pinned and recorded), the same model and effort, and the same container image: the milestone image plus vendored crates, clippy, rustfmt and cargo-mutants (`benchmark/Dockerfile.tools`). Each build's agent runs in a fresh container whose Claude Code config holds only the login, so the owner's own settings, hooks, plugins and MCP servers are in neither arm.
 
 - Bare: no `CLAUDE.md`, no skills, no hooks.
 - Workflow: this repository's rules imported as the user `CLAUDE.md`, its skills installed, its hooks installed in the project, and a project `AGENTS.md` for ripgrep from `templates/AGENTS.md`, written once before the pilot and the same for every build.
 
 ## The simulated owner
 
-A Claude session in a fresh context per build, the same prompt in both arms, specified as `docs/research/human-effort-measures.md` describes:
+A Claude session in a fresh context per build, with no tools, the same prompt (`benchmark/owner-prompt.md`) and model in both arms, specified as `docs/research/human-effort-measures.md` describes:
 
 - It holds the milestone's `SRS.md` as its full knowledge, and opens with a request in its own words, not the whole spec.
 - It answers only what the agent asks, from the spec; otherwise "I don't know". It reveals details gradually, never writes code and never names a fix.
@@ -35,9 +39,9 @@ A Claude session in a fresh context per build, the same prompt in both arms, spe
 
 Quality, decided by scripts:
 
-1. Hidden fail-to-pass tests passed, per milestone.
-2. Existing pass-to-pass tests broken, per milestone.
-3. `cargo clippy` warnings added by the change.
+1. Hidden tests passed (EvoClaw's fail-to-pass and none-to-pass), per milestone.
+2. Existing pass-to-pass tests broken (failed or missing), per milestone.
+3. `cargo clippy` warnings added by the change, counted in the agent's container before the agent starts and after the owner is done.
 
 Human work: the simulated owner's messages and words, approvals included, per milestone (D188).
 
@@ -47,10 +51,13 @@ Counted per milestone and per build, reported as counts, with every milestone na
 
 ## Work before the first run
 
-1. Fetch the EvoClaw data and images for ripgrep, and fill in the milestone IDs above.
-2. Adapt EvoClaw's Claude Code adapter: an empty config directory per build, the workflow arm's config, and the simulated owner's turns sent through its `--resume` command.
-3. Write the simulated owner's prompt and the counting script, and run each once on a milestone outside the pilot.
-4. Copy each build's transcripts and grader output as soon as it ends: the transcript format is internal and transcripts age out after 30 days.
+Built in `benchmark/` (its README has the commands):
+
+1. Done: the milestone IDs above, from EvoClaw's data.
+2. Done: `run_build.py` wraps EvoClaw's single-milestone runner, sends the simulated owner's turns through its `--resume` command and sets up the workflow arm in the container. The workflow arm's setup was checked in a real milestone container.
+3. Done: the simulated owner's prompt and the counting script, the loop and the counting tested with stand-ins.
+4. On the owner's machine, before the pilot: `check_grader.py` on each pilot milestone (ripgrep's real change passes every hidden test; the old code does not), then one trial build on a milestone outside the pilot, read by hand.
+5. Each build keeps its conversation, counts and EvoClaw's output in its own directory as soon as it ends: the transcript format is internal and transcripts age out after 30 days.
 
 ## The pilot and what follows
 

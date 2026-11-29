@@ -92,6 +92,7 @@ docs/upgrading.md             dated one-time steps for projects migrated before 
 docs/research/                research reports on tools and practices, kept generic
 docs/ideas.md                 improvements deliberately left for later, and what would bring each back
 docs/benchmark-plan.md        the pilot plan for benchmarking this workflow (idea 12), fixed before the runs
+benchmark/                    the benchmark's runner, simulated owner and counting (benchmark/README.md)
 ```
 
 ## Install on a new machine

@@ -1,0 +1,77 @@
+# The workflow benchmark
+
+Tools for the pilot in [`docs/benchmark-plan.md`](../docs/benchmark-plan.md): a bare Claude Code against the same Claude Code with this repository's workflow, on three real ripgrep milestones from EvoClaw, each driven by a simulated owner and graded by ripgrep's own tests, which the agent never sees.
+
+| File | What it is |
+| --- | --- |
+| `run_build.py` | One build: one milestone, one arm. Wraps EvoClaw's single-milestone runner |
+| `owner_loop.py` | The simulated owner's conversation with the agent, and Claude Code's JSON output |
+| `owner-prompt.md` | The simulated owner's system prompt; `{spec}` is the milestone's `SRS.md` |
+| `ripgrep-AGENTS.md` | The project `AGENTS.md` the workflow arm gets |
+| `Dockerfile.tools` | The agent's image: the milestone image plus vendored crates, clippy, rustfmt, cargo-mutants |
+| `check_grader.py` | Checks the grader on a milestone with ripgrep's real change before any agent runs |
+| `count.py` | Turns the builds into one table of counts |
+| `test_*.py` | Tests with stand-ins for Claude Code and EvoClaw (`make test` runs them) |
+
+## What is checked and what is not
+
+Checked in a cloud session: the owner loop and the counting (unit tests), the workflow arm's setup inside a real milestone container (rules, skills, `AGENTS.md`, the commit hook), and that EvoClaw's runner accepts the arguments. Not yet run, because that session's sandbox forbids what EvoClaw's containers need (raised file limits, network control, internet inside containers): the tools image build, a whole build, and the grader. Steps 1 and 2 of "Run the pilot" are those checks.
+
+## Setup, once (Linux or WSL 2 on Windows)
+
+1. Docker, Python 3.10 or later, git, and Claude Code logged in with the subscription (`claude`, then `/login`). On Linux and WSL the login is the file `~/.claude/.credentials.json`, which EvoClaw copies into each agent container.
+2. EvoClaw and its data at the pinned version:
+
+   ```bash
+   git clone https://github.com/Hydrapse/EvoClaw ~/EvoClaw
+   ```
+
+   ```bash
+   cd ~/EvoClaw && python3 -m venv .venv && .venv/bin/pip install pyyaml pathspec ast-grep-cli
+   ```
+
+   ```bash
+   git lfs install && git clone https://huggingface.co/datasets/DeepCommit-ai/SWE-Milestone-data ~/SWE-Milestone-data
+   ```
+
+   ```bash
+   git -C ~/SWE-Milestone-data checkout v1.0.2
+   ```
+
+3. The images: log in to Docker Hub first (`docker login`), since anonymous pulls are rate-limited. Pull only ripgrep's base, base-offline and the three pilot milestones:
+
+   ```bash
+   cd ~/EvoClaw && grep -E 'ripgrep_14.1.1_15.0.0__(base|base-offline|milestone_seed_5f5da48_1_sub-01|milestone_seed_5f5da48_1_sub-02|milestone_seed_a6e0be3_1_sub-01):' manifests/digests-v1.0.2.tsv | while read -r local hub; do docker pull "$hub" && docker tag "$hub" "$local"; done
+   ```
+
+## Run the pilot
+
+Use EvoClaw's Python for every command (`~/EvoClaw/.venv/bin/python`); `R=~/benchmark-runs`, `D=~/SWE-Milestone-data/BurntSushi_ripgrep_14.1.1_15.0.0`.
+
+1. Check the grader on each pilot milestone. Each must print `grader check: PASSED`; stop if one does not.
+
+   ```bash
+   ~/EvoClaw/.venv/bin/python benchmark/check_grader.py --evoclaw ~/EvoClaw --data ~/SWE-Milestone-data/BurntSushi_ripgrep_14.1.1_15.0.0 --milestone milestone_seed_5f5da48_1_sub-01 --out ~/benchmark-runs
+   ```
+
+2. A trial build on a milestone outside the pilot, to see the whole path work and what one build costs (read `/status` in Claude Code before and after). `milestone_seed_2924d0c_1` is small; pull its image as in setup step 3 first. Read its `conversation.jsonl`: the owner should ask in its own words, answer questions, and end with `DONE` or `STUCK`.
+
+   ```bash
+   ~/EvoClaw/.venv/bin/python benchmark/run_build.py --evoclaw ~/EvoClaw --data ~/SWE-Milestone-data/BurntSushi_ripgrep_14.1.1_15.0.0 --milestone milestone_seed_2924d0c_1 --arm workflow --rep 0 --out ~/benchmark-runs/trial
+   ```
+
+3. The pilot: each of the three milestones once per arm, six builds. Alternate which arm goes first from one milestone to the next.
+
+   ```bash
+   ~/EvoClaw/.venv/bin/python benchmark/run_build.py --evoclaw ~/EvoClaw --data ~/SWE-Milestone-data/BurntSushi_ripgrep_14.1.1_15.0.0 --milestone milestone_seed_5f5da48_1_sub-01 --arm bare --rep 1 --out ~/benchmark-runs
+   ```
+
+4. The table:
+
+   ```bash
+   python3 benchmark/count.py ~/benchmark-runs
+   ```
+
+Each build writes under `<out>/<milestone>/<arm>-<rep>/`: `conversation.jsonl` (every owner and agent message), `exchange.json` (the counts), and `evoclaw/` (EvoClaw's logs, the source snapshot and `evaluation/evaluation_result.json`). Keep the whole directory: Claude Code's own transcripts age out after 30 days.
+
+The model and effort default to `opus` and the CLI's default for both arms; the simulated owner runs on `sonnet`. Change them with `--model`, `--effort` and `--owner-model`, the same for every build.

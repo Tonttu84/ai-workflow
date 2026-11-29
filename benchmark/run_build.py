@@ -118,8 +118,16 @@ class OwnerSession:
 
 def setup_workflow_arm(container: str) -> None:
     """The workflow's rules, skills and hooks inside the agent's container."""
-    archive = subprocess.run(["git", "-C", str(HERE.parent), "archive", "--format=tar", "HEAD"],
-                             capture_output=True, check=True).stdout
+    # A shallow clone of this repository's HEAD: install.sh records the
+    # clone's commit, so the copy must be a git repository; uncommitted
+    # changes never reach the container.
+    import tempfile
+    with tempfile.TemporaryDirectory() as tmp:
+        clone = Path(tmp) / "ai-workflow"
+        subprocess.run(["git", "clone", "-q", "--depth", "1", f"file://{HERE.parent}", str(clone)],
+                       check=True)
+        archive = subprocess.run(["tar", "-c", "-C", str(clone), "."], capture_output=True,
+                                 check=True).stdout
     subprocess.run(["docker", "exec", "-i", "--user", "root", container, "bash", "-c",
                     "mkdir -p /opt/ai-workflow && tar -x -C /opt/ai-workflow"
                     " && chown -R fakeroot /opt/ai-workflow"], input=archive, check=True)
