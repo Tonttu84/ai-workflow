@@ -1,0 +1,19 @@
+# The agent's image for one milestone: the milestone image plus what a
+# closed-network container needs to build and check ripgrep. Both arms get
+# this same image; the grader keeps using the untouched milestone image.
+# Built by benchmark/run_build.py; the build itself needs internet.
+#
+# - /opt/vendor and its cargo config come from EvoClaw's base-offline image,
+#   so `cargo build` works without crates.io (the agent's network is closed
+#   to crates.io, as in EvoClaw's own runs).
+# - clippy, rustfmt and cargo-mutants are what the workflow's gate and
+#   hardening call (benchmark/ripgrep-AGENTS.md).
+ARG MILESTONE_IMAGE
+ARG OFFLINE_IMAGE
+FROM ${OFFLINE_IMAGE} AS offline
+FROM ${MILESTONE_IMAGE}
+RUN rustup component add clippy rustfmt \
+ && CARGO_TARGET_DIR=/tmp/mutants-build cargo install --locked cargo-mutants@27.1.0 \
+ && rm -rf /tmp/mutants-build /usr/local/cargo/registry/cache/*/cargo-mutants-*
+COPY --from=offline /opt/vendor /opt/vendor
+COPY --from=offline /usr/local/cargo/config.toml /usr/local/cargo/config.toml
