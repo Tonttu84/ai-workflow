@@ -3,13 +3,14 @@
 Run: python3 -m unittest discover -s benchmark
 """
 
+import argparse
 import tempfile
 import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
 from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version,
-                       login_problem, pass_token, pin_version)
+                       login_problem, pass_token)
 
 FAKE = "fake-token-value"
 PIN = "2.1.326"
@@ -53,21 +54,13 @@ class PassTokenTest(unittest.TestCase):
             self.assertEqual(fw.get_container_env_vars(), BASE_ENV)
 
 
-class PinVersionTest(unittest.TestCase):
-    def test_an_exact_version_is_set_on_the_framework(self):
-        fw = StandInFramework()
-        pin_version(fw, PIN)
-        self.assertEqual(fw._agent_version, PIN)
-
-    def test_anything_but_an_exact_version_is_rejected(self):
+class ExactVersionTest(unittest.TestCase):
+    def test_anything_but_an_exact_version_is_rejected_with_its_own_message(self):
         for bad in ("stable", "latest", "", "2.1", "v2.1.326", "2.1.326 ", "2.1.326-beta",
                     "2.1.326; rm -rf /"):
-            fw = StandInFramework()
-            with self.assertRaises(ValueError, msg=bad):
-                pin_version(fw, bad)
-            self.assertIsNone(fw._agent_version)
-            with self.assertRaises(ValueError, msg=bad):
+            with self.assertRaises(argparse.ArgumentTypeError, msg=bad) as caught:
                 exact_version(bad)
+            self.assertIn("x.y.z", str(caught.exception))
 
     def test_exact_version_returns_a_good_version_unchanged(self):
         self.assertEqual(exact_version(PIN), PIN)
@@ -83,7 +76,7 @@ class ConfigureRunnerTest(unittest.TestCase):
 
     def test_a_bad_version_configures_neither_object(self):
         runner = stand_in_runner()
-        with self.assertRaises(ValueError):
+        with self.assertRaises(argparse.ArgumentTypeError):
             configure_runner(runner, "latest", {TOKEN: FAKE})
         for fw in (runner.container_setup._framework, runner.agent_runner._framework):
             self.assertIsNone(fw._agent_version)

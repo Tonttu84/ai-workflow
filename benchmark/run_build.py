@@ -256,31 +256,26 @@ def pass_token(framework, env: Mapping[str, str]) -> None:
 
 
 def exact_version(text: str) -> str:
-    """The text if it is an exact x.y.z version, else ValueError.
+    """The text if it is an exact x.y.z version, else ArgumentTypeError.
 
     Stricter than EvoClaw's own check, which also takes the channels `stable`
     and `latest`: a channel moves, so the two arms could get different CLIs.
     """
     if not EXACT_VERSION.fullmatch(text):
-        raise ValueError(f"not an exact Claude Code version (x.y.z): {text!r}")
+        raise argparse.ArgumentTypeError(f"not an exact Claude Code version (x.y.z): {text!r}")
     return text
-
-
-def pin_version(framework, version: str) -> None:
-    """Make an EvoClaw framework install exactly this Claude Code version.
-
-    EvoClaw's single-milestone runner never sets one, so each container would
-    get whatever the installer gives that day. The init script installs the
-    framework's version, and an exact one also sets DISABLE_AUTOUPDATER=1.
-    """
-    framework._agent_version = exact_version(version)
 
 
 def configure_runner(runner, version: str, env: Mapping[str, str]) -> None:
     """Configure both framework objects EvoClaw built for one run: the one that
-    starts the container and the one that runs the agent in it."""
+    starts the container and the one that runs the agent in it.
+
+    Both install exactly this Claude Code version: EvoClaw's single-milestone
+    runner never sets one, so each container would get whatever the installer
+    gives that day. An exact version also sets DISABLE_AUTOUPDATER=1.
+    """
     for framework in (runner.container_setup._framework, runner.agent_runner._framework):
-        pin_version(framework, version)
+        framework._agent_version = exact_version(version)
         pass_token(framework, env)
 
 
