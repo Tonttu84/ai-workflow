@@ -46,6 +46,7 @@
 - Push / PR: <solo: push to main when the local gate is green. The `pre-push` hook runs the gate from `gate.conf` again. Give that push a deadline longer than its `timeout`. If it fails after the gate passed (a dropped connection), push again: the gate's pass is recorded and not run twice. | solo, feature work in a project with feature files: commit on the feature's branch and push only that branch. Push it at any time, for backup and review fixes. A branch push needs only the commit check, so it may go up while the locked tests are red. Verify must still pass before you report it done. The coordinator runs the gate and merges the branch after the walkthrough | showcase: open a PR, do not merge>.
 - Ask instead of guessing on: <anything that is the owner's decision>.
 - Two strikes: if you fail twice to fix the same problem (a failing test, a review finding, a gate error), stop. Commit the attempt on your branch and report what you tried and why each attempt failed. Do not try a third time.
+- Leave the machine usable: run the full gate, builds and containers on at most half the cores and at a lowered priority (<this project's way, e.g. `nice -n 10 make test`>)<; another agent's heavy run shares the machine: <how to share it>>.
 - Scratch files (reports, CSVs, logs) outside the worktree get a name that starts with the project and task, such as `<project>-<task>-lizard.csv`: parallel agents share scratch folders and overwrite each other's `lizard.csv`.
 
 ## Verify

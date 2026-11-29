@@ -90,3 +90,11 @@ Improvements to the workflow left for later on purpose. Each entry says where it
 - What: the same scan here: a `pre-commit` hook over the staged files and a scan of the tracked files in `make test lint`.
 - Why not now: this repository holds rules, templates and scripts, with no credentials and no `.env`, and a scanner would be its first dependency beyond bash, git and ShellCheck. Which scanner suits a repository without a package manager (a single binary) is not researched.
 - Revisit when: a scanner is chosen for the first project without Node.js, or a secret is found in this repository's history.
+
+## 12. More for heavy local work than half the cores and nice
+
+- Date: 2026-11-29
+- Source: D187 and D188. A run of this repository's suite with 4 jobs at niceness 10 on an 8-core Windows machine still kept the CPU at a mean of 92% busy, with the virus scanner using about one and a half cores, since it scans each new process at its own priority.
+- What: a machine-wide lock or queue so that parallel agents' heavy runs take turns, instead of each one trusting its brief; a check that a project's gate and test configs keep to the half; a way to lower the priority of work inside WSL or a container VM, which `nice` on the Windows side may not reach (not checked); scanner exclusions for the test scratch folders, which would cut the scanner's share.
+- Why not now: the rule and the defaults come first, and their effect is not yet known from use. Exclusions weaken a security control on the owner's machine: that is the owner's call, and a change of its own.
+- Revisit when: the owner reports the machine slow again during a run, or two agents' heavy runs collide.

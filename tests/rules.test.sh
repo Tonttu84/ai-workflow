@@ -820,4 +820,23 @@ printf '## 2026-11-24: No squash merges (D183)\n\n- Do: x.\n\n## 2026-11-25: Oth
 refute "the D183 note's check reads only that entry" \
   in_note "$TMP/other-entry.md" 2026-11-24 D183 "$MERGE_METHODS"
 
+# --- heavy local work leaves the owner's machine usable (D187). The rule
+# binds every agent, so it stays in the always-loaded rules; the setup
+# file, the gate template, the briefs that run heavy work and the
+# coordinator's parallel agents carry it, and migrated projects get a note.
+check "the rules keep heavy local work to half the cores" grep -qF 'at most half the cores in all' "$RULES"
+check "the rules lower its priority" grep -qF 'at a lowered priority where the platform allows' "$RULES"
+check "the setup file sets the tools' worker counts" grep -qF "Vitest's \`maxWorkers\`" "$SETUP"
+# SC2016: the backticks are Markdown in the setup file, matched literally.
+# shellcheck disable=SC2016
+check "the setup file starts the gate niced" grep -qF 'start the gate'"'"'s `command` with `nice -n 10`' "$SETUP"
+check "the gate.conf template's example gate runs niced" \
+  grep -qxF 'command = nice -n 10 make test lint' "$ROOT/templates/gate.conf"
+check "this repository's gate runs niced" grep -qxF 'command = nice -n 10 make test lint' "$ROOT/gate.conf"
+check "the agent brief keeps heavy runs to half the cores" grep -qF 'half the cores' "$ROOT/templates/agent-brief.md"
+check "the hardening brief caps the mutation run" grep -qF 'half the cores' "$HARDEN"
+check "coordinating shares the half among parallel agents" grep -qF 'half the cores' "$COORD"
+check "the D187 upgrade note asks for the worker counts" \
+  in_note "$ROOT/docs/upgrading.md" 2026-11-29 D187 'half the cores'
+
 finish
