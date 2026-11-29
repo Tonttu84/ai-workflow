@@ -15,7 +15,7 @@ from unittest import mock
 import run_build
 from owner_loop import Turn
 from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version, found_version,
-                       login_problem, pass_token)
+                       login_problem, parse_args, pass_token, take_over_agent)
 
 FAKE = "fake-token-value"
 PIN = "2.1.326"
@@ -32,9 +32,15 @@ class StandInFramework:
         return list(BASE_ENV)
 
 
-def stand_in_runner():
-    return SimpleNamespace(container_setup=SimpleNamespace(_framework=StandInFramework()),
-                           agent_runner=SimpleNamespace(_framework=StandInFramework()))
+def stand_in_runner(log_dir=None):
+    """Stands in for EvoClaw's MilestoneRunner: its two framework objects."""
+    return SimpleNamespace(container_name="c",
+                           container_setup=SimpleNamespace(_framework=StandInFramework()),
+                           agent_runner=SimpleNamespace(_framework=StandInFramework(),
+                                                        log_dir=log_dir))
+
+
+REQUIRED = ["--evoclaw", "e", "--data", "d", "--milestone", "m", "--arm", "bare", "--out", "o"]
 
 
 class PassTokenTest(unittest.TestCase):
@@ -156,6 +162,58 @@ class VersionCheckTest(unittest.TestCase):
         self.assertEqual(calls[0], "claude --version")
         self.assertEqual(summary["agent_version_found"], PIN)
         self.assertEqual(summary["status"], "stuck")
+
+
+class ParseArgsTest(unittest.TestCase):
+    def test_the_pin_is_the_default_agent_version(self):
+        with tempfile.TemporaryDirectory() as home:
+            self.assertEqual(parse_args(REQUIRED, {TOKEN: FAKE}, Path(home)).agent_version, PIN)
+
+    def test_no_login_stops_before_anything_starts(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch("sys.stderr"):
+            with self.assertRaises(SystemExit):
+                parse_args(REQUIRED, {}, Path(home))
+
+    def test_a_channel_is_refused_as_the_agent_version(self):
+        with tempfile.TemporaryDirectory() as home, \
+                mock.patch("sys.stderr"):
+            with self.assertRaises(SystemExit):
+                parse_args(REQUIRED + ["--agent-version", "stable"], {TOKEN: FAKE}, Path(home))
+
+
+class TakeOverAgentTest(unittest.TestCase):
+    """main()'s set-up of EvoClaw's runner, after parsing, with stand-ins."""
+
+    def take_over(self, out, *extra):
+        with tempfile.TemporaryDirectory() as home:
+            args = parse_args(REQUIRED + list(extra), {TOKEN: FAKE}, Path(home))
+        runner = stand_in_runner(log_dir=out)
+        take_over_agent(runner, args, {TOKEN: FAKE}, Path(out), lambda text: Turn("STUCK"),
+                        "2.1.330 (Claude Code)")
+        return runner
+
+    def test_the_runner_is_configured_and_the_owner_takes_the_agent_call(self):
+        with tempfile.TemporaryDirectory() as out:
+            runner = self.take_over(out)
+        agent = runner.agent_runner
+        self.assertIsInstance(agent, OwnerDrivenAgent)
+        self.assertEqual(runner.container_setup._framework._agent_version, PIN)
+        self.assertEqual(agent._framework._agent_version, PIN)
+        self.assertEqual(agent._framework.get_container_env_vars(), BASE_ENV + ["-e", TOKEN])
+        self.assertEqual(agent.settings["agent_version"], PIN)
+        self.assertEqual(agent.settings["host_claude_version"], "2.1.330 (Claude Code)")
+
+    def test_the_given_version_is_the_one_checked_and_recorded(self):
+        container, _ = container_answering("2.1.332 (Claude Code)\n")
+        with tempfile.TemporaryDirectory() as out, \
+                mock.patch.object(run_build, "in_container", container):
+            with self.assertRaises(SystemExit):
+                self.take_over(out).agent_runner.run("EvoClaw's prompt")
+            self.take_over(out, "--agent-version", "2.1.332").agent_runner.run("EvoClaw's prompt")
+            summary = json.loads((Path(out) / "exchange.json").read_text())
+        self.assertEqual(summary["agent_version"], "2.1.332")
+        self.assertEqual(summary["agent_version_found"], "2.1.332")
 
 
 class LoginProblemTest(unittest.TestCase):

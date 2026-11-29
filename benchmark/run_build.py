@@ -306,7 +306,8 @@ def configure_runner(runner, version: str, env: Mapping[str, str]) -> None:
     pass_token(runner.agent_runner._framework, env)
 
 
-def main() -> None:
+def parse_args(argv: list[str], env: Mapping[str, str], home: Path) -> argparse.Namespace:
+    """The build's settings from the command line; stops if no login is found."""
     p = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     p.add_argument("--evoclaw", type=Path, required=True, help="EvoClaw clone (its harness/ is imported)")
     p.add_argument("--data", type=Path, required=True, help="the ripgrep directory of SWE-Milestone-data")
@@ -323,11 +324,31 @@ def main() -> None:
     p.add_argument("--version", default="v1.0.2", help="EvoClaw data and image version")
     p.add_argument("--agent-version", type=exact_version, default=AGENT_VERSION,
                    help="the agent's exact Claude Code version, the same in both arms")
-    args = p.parse_args()
-    problem = login_problem(os.environ, Path.home())
+    args = p.parse_args(argv)
+    problem = login_problem(env, home)
     if problem:
-        sys.exit(problem)
+        p.error(problem)
+    return args
 
+
+def take_over_agent(runner, args: argparse.Namespace, env: Mapping[str, str], out: Path, owner,
+                    host_claude_version: str) -> None:
+    """Configure EvoClaw's runner for this build and put the simulated owner's
+    conversation in place of its one-shot agent call."""
+    configure_runner(runner, args.agent_version, env)
+    agent = OwnerDrivenAgent(
+        runner.agent_runner, container=runner.container_name, arm=args.arm,
+        milestone=args.milestone, out=out, owner=owner,
+        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version)
+    agent.settings = dict(
+        rep=args.rep, model=args.model, effort=args.effort, owner_model=args.owner_model,
+        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version,
+        host_claude_version=host_claude_version, evoclaw_version=args.version)
+    runner.agent_runner = agent
+
+
+def main() -> None:
+    args = parse_args(sys.argv[1:], os.environ, Path.home())
     out = args.out / args.milestone / f"{args.arm}-{args.rep}"
     if (out / "exchange.json").exists():
         sys.exit(f"{out} already has a build; use a new --rep")
@@ -347,17 +368,9 @@ def main() -> None:
         timeout_ms=int(args.timeout_hours * 3600_000), force=True,
         main_branch=meta.get("main_branch", "master"), reasoning_effort=args.effort,
         trial_name=f"{args.arm}-{args.rep}", max_retries=1)
-    configure_runner(runner, args.agent_version, os.environ)
-    runner.agent_runner = OwnerDrivenAgent(
-        runner.agent_runner, container=runner.container_name, arm=args.arm,
-        milestone=args.milestone, out=out,
-        owner=OwnerSession(srs.read_text(), args.owner_model, out),
-        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version)
-    claude_version = sh(["claude", "--version"]).stdout.strip()
-    runner.agent_runner.settings = dict(
-        rep=args.rep, model=args.model, effort=args.effort, owner_model=args.owner_model,
-        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version,
-        host_claude_version=claude_version, evoclaw_version=args.version)
+    take_over_agent(runner, args, os.environ, out,
+                    OwnerSession(srs.read_text(), args.owner_model, out),
+                    sh(["claude", "--version"]).stdout.strip())
     result = runner.run()
     print(json.dumps({"out": str(out), "resolved": getattr(result, "resolved", None)}, indent=2))
 
