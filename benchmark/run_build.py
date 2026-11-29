@@ -42,6 +42,8 @@ from owner_loop import Turn, last_result, run_exchange, turn_from_result  # noqa
 REPO = "burntsushi_ripgrep_14.1.1_15.0.0"
 WARNING = re.compile(r":\d+:\d+: warning: ")
 TOKEN = "CLAUDE_CODE_OAUTH_TOKEN"
+EXACT_VERSION = re.compile(r"[0-9]+\.[0-9]+\.[0-9]+")
+AGENT_VERSION = "2.1.326"  # Claude Code's stable channel on 2026-11-29
 
 
 def sh(cmd: list[str], **kw) -> subprocess.CompletedProcess:
@@ -164,8 +166,9 @@ class OwnerDrivenAgent:
     whole conversation; everything else is passed through."""
 
     def __init__(self, real, *, container: str, arm: str, milestone: str, owner: OwnerSession,
-                 out: Path, max_owner_messages: int):
+                 out: Path, max_owner_messages: int, check_version):
         self._real = real
+        self._check_version = check_version
         self._container = container
         self._arm = arm
         self._milestone = milestone
@@ -187,6 +190,10 @@ class OwnerDrivenAgent:
         if self._done:  # EvoClaw retried: never run a second conversation
             return False, session_id or ""
         self._done = True
+        try:
+            self._check_version()
+        except RuntimeError as e:  # EvoClaw would catch it and grade the untouched code
+            sys.exit(f"the agent's Claude Code is not the pinned version: {e}")
         if self._arm == "workflow":
             setup_workflow_arm(self._container)
         before = clippy_warnings(self._container)
@@ -248,10 +255,32 @@ def pass_token(framework, env: Mapping[str, str]) -> None:
     framework.get_container_env_vars = with_token
 
 
-def configure_runner(runner, env: Mapping[str, str]) -> None:
+def exact_version(text: str) -> str:
+    """The text if it is an exact x.y.z version, else ValueError.
+
+    Stricter than EvoClaw's own check, which also takes the channels `stable`
+    and `latest`: a channel moves, so the two arms could get different CLIs.
+    """
+    if not EXACT_VERSION.fullmatch(text):
+        raise ValueError(f"not an exact Claude Code version (x.y.z): {text!r}")
+    return text
+
+
+def pin_version(framework, version: str) -> None:
+    """Make an EvoClaw framework install exactly this Claude Code version.
+
+    EvoClaw's single-milestone runner never sets one, so each container would
+    get whatever the installer gives that day. The init script installs the
+    framework's version, and an exact one also sets DISABLE_AUTOUPDATER=1.
+    """
+    framework._agent_version = exact_version(version)
+
+
+def configure_runner(runner, version: str, env: Mapping[str, str]) -> None:
     """Configure both framework objects EvoClaw built for one run: the one that
     starts the container and the one that runs the agent in it."""
     for framework in (runner.container_setup._framework, runner.agent_runner._framework):
+        pin_version(framework, version)
         pass_token(framework, env)
 
 
@@ -270,6 +299,8 @@ def main() -> None:
     p.add_argument("--timeout-hours", type=float, default=3.0, help="per agent turn")
     p.add_argument("--cpus", type=int, default=max(1, (os.cpu_count() or 2) - 1))
     p.add_argument("--version", default="v1.0.2", help="EvoClaw data and image version")
+    p.add_argument("--agent-version", type=exact_version, default=AGENT_VERSION,
+                   help="the agent's exact Claude Code version, the same in both arms")
     args = p.parse_args()
     problem = login_problem(os.environ, Path.home())
     if problem:
@@ -294,17 +325,18 @@ def main() -> None:
         timeout_ms=int(args.timeout_hours * 3600_000), force=True,
         main_branch=meta.get("main_branch", "master"), reasoning_effort=args.effort,
         trial_name=f"{args.arm}-{args.rep}", max_retries=1)
-    configure_runner(runner, os.environ)
+    configure_runner(runner, args.agent_version, os.environ)
     runner.agent_runner = OwnerDrivenAgent(
         runner.agent_runner, container=runner.container_name, arm=args.arm,
         milestone=args.milestone, out=out,
         owner=OwnerSession(srs.read_text(), args.owner_model, out),
-        max_owner_messages=args.max_owner_messages)
+        max_owner_messages=args.max_owner_messages,
+        check_version=lambda: runner.container_setup.get_agent_version(verify_requested=True))
     claude_version = sh(["claude", "--version"]).stdout.strip()
     runner.agent_runner.settings = dict(
         rep=args.rep, model=args.model, effort=args.effort, owner_model=args.owner_model,
-        max_owner_messages=args.max_owner_messages, host_claude_version=claude_version,
-        evoclaw_version=args.version)
+        max_owner_messages=args.max_owner_messages, agent_version=args.agent_version,
+        host_claude_version=claude_version, evoclaw_version=args.version)
     result = runner.run()
     print(json.dumps({"out": str(out), "resolved": getattr(result, "resolved", None)}, indent=2))
 

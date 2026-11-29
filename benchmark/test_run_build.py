@@ -8,9 +8,11 @@ import unittest
 from pathlib import Path
 from types import SimpleNamespace
 
-from run_build import TOKEN, configure_runner, login_problem, pass_token
+from run_build import (TOKEN, OwnerDrivenAgent, configure_runner, exact_version,
+                       login_problem, pass_token, pin_version)
 
 FAKE = "fake-token-value"
+PIN = "2.1.326"
 BASE_ENV = ["-e", "ANTHROPIC_MODEL=opus", "-e", "CARGO_NET_OFFLINE=true"]
 
 
@@ -51,12 +53,58 @@ class PassTokenTest(unittest.TestCase):
             self.assertEqual(fw.get_container_env_vars(), BASE_ENV)
 
 
+class PinVersionTest(unittest.TestCase):
+    def test_an_exact_version_is_set_on_the_framework(self):
+        fw = StandInFramework()
+        pin_version(fw, PIN)
+        self.assertEqual(fw._agent_version, PIN)
+
+    def test_anything_but_an_exact_version_is_rejected(self):
+        for bad in ("stable", "latest", "", "2.1", "v2.1.326", "2.1.326 ", "2.1.326-beta",
+                    "2.1.326; rm -rf /"):
+            fw = StandInFramework()
+            with self.assertRaises(ValueError, msg=bad):
+                pin_version(fw, bad)
+            self.assertIsNone(fw._agent_version)
+            with self.assertRaises(ValueError, msg=bad):
+                exact_version(bad)
+
+    def test_exact_version_returns_a_good_version_unchanged(self):
+        self.assertEqual(exact_version(PIN), PIN)
+
+
 class ConfigureRunnerTest(unittest.TestCase):
-    def test_both_framework_objects_get_the_token(self):
+    def test_both_framework_objects_get_the_token_and_the_version(self):
         runner = stand_in_runner()
-        configure_runner(runner, {TOKEN: FAKE})
+        configure_runner(runner, PIN, {TOKEN: FAKE})
         for fw in (runner.container_setup._framework, runner.agent_runner._framework):
             self.assertEqual(fw.get_container_env_vars(), BASE_ENV + ["-e", TOKEN])
+            self.assertEqual(fw._agent_version, PIN)
+
+    def test_a_bad_version_configures_neither_object(self):
+        runner = stand_in_runner()
+        with self.assertRaises(ValueError):
+            configure_runner(runner, "latest", {TOKEN: FAKE})
+        for fw in (runner.container_setup._framework, runner.agent_runner._framework):
+            self.assertIsNone(fw._agent_version)
+            self.assertEqual(fw.get_container_env_vars(), BASE_ENV)
+
+
+class VersionCheckTest(unittest.TestCase):
+    def test_a_wrong_version_in_the_container_stops_the_build_before_the_owner_speaks(self):
+        owner_got = []
+
+        def wrong_version():
+            raise RuntimeError("claude-code version mismatch: requested '2.1.326', found '2.1.332'")
+        with tempfile.TemporaryDirectory() as out:
+            agent = OwnerDrivenAgent(SimpleNamespace(), container="c", arm="bare", milestone="m",
+                                     owner=owner_got.append, out=Path(out), max_owner_messages=3,
+                                     check_version=wrong_version)
+            with self.assertRaises(SystemExit) as stop:
+                agent.run("EvoClaw's prompt")
+            self.assertIn("2.1.332", str(stop.exception.code))
+            self.assertEqual(owner_got, [])
+            self.assertFalse((Path(out) / "exchange.json").exists())
 
 
 class LoginProblemTest(unittest.TestCase):

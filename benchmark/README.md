@@ -84,3 +84,5 @@ Use EvoClaw's Python for every command (`~/EvoClaw/.venv/bin/python`); `R=~/benc
 Each build writes under `<out>/<milestone>/<arm>-<rep>/`: `conversation.jsonl` (every owner and agent message), `exchange.json` (the counts), and `evoclaw/` (EvoClaw's logs, the source snapshot and `evaluation/evaluation_result.json`). Keep the whole directory: Claude Code's own transcripts age out after 30 days.
 
 The model and effort default to `opus` and the CLI's default for both arms; the simulated owner runs on `sonnet`. Change them with `--model`, `--effort` and `--owner-model`, the same for every build.
+
+The agent's Claude Code is pinned to one exact version for every build, 2.1.326 by default (the stable channel on 2026-11-29); change it with `--agent-version`, which takes only an exact `x.y.z`, the same for every build. EvoClaw installs that version in the container with its auto-updater off, and `run_build.py` stops the build before the owner's first message if `claude --version` in the container shows another one. `exchange.json` records it as `agent_version`, beside `host_claude_version`, the simulated owner's CLI on the host.
