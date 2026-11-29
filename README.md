@@ -91,6 +91,7 @@ docs/decisions.md             the decisions behind this repo
 docs/upgrading.md             dated one-time steps for projects migrated before a change
 docs/research/                research reports on tools and practices, kept generic
 docs/ideas.md                 improvements deliberately left for later, and what would bring each back
+docs/benchmark-plan.md        the pilot plan for benchmarking this workflow (idea 12), fixed before the runs
 ```
 
 ## Install on a new machine
