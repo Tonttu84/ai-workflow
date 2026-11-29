@@ -827,6 +827,8 @@ refute "the D183 note's check reads only that entry" \
 check "the rules keep heavy local work to half the cores" grep -qF 'at most half the cores in all' "$RULES"
 check "the rules lower its priority" grep -qF 'at a lowered priority where the platform allows' "$RULES"
 check "the setup file sets the tools' worker counts" grep -qF "Vitest's \`maxWorkers\`" "$SETUP"
+# SC2016: the backticks are Markdown in the setup file, matched literally.
+# shellcheck disable=SC2016
 check "the setup file starts the gate niced" grep -qF 'start the gate'"'"'s `command` with `nice -n 10`' "$SETUP"
 check "the gate.conf template's example gate runs niced" \
   grep -qxF 'command = nice -n 10 make test lint' "$ROOT/templates/gate.conf"

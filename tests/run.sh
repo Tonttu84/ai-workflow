@@ -4,8 +4,9 @@
 # Files run in parallel, TEST_JOBS at a time (default: half the number
 # of cores, rounded down, at least one; TEST_JOBS=1 runs them one after
 # another), each at niceness 10, or at the runner's own when that is
-# already 10 or more. Half the cores and a low priority leave the owner's
-# machine responsive: the owner's own programs come first. On Windows,
+# already 10 or more. Half the cores and a low priority put the owner's
+# own programs first (the virus scanner still loads the machine, D188).
+# On Windows,
 # niceness 4 to 11 is the BelowNormal priority class. Each file's stdout
 # and stderr are buffered and printed together, in the files' order, so
 # the log reads the same whatever the job count. A file that fails, dies
@@ -25,7 +26,7 @@ cores() {
 }
 
 # The default runs half as many files at once as there are cores, so a
-# run leaves the owner's machine responsive. One free core was not
+# run leaves more of the owner's machine free. One free core was not
 # enough: on Windows, 7 jobs on 8 cores held the CPU at 100% and the
 # browser stopped responding, since each file starts many processes and
 # the virus scanner checks each one.

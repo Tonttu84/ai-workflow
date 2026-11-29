@@ -93,5 +93,5 @@ Each entry is a heading `## YYYY-MM-DD: <what>`, dated by the change, then three
 ## 2026-11-29: Heavy local work on half the cores, at a lowered priority (D187)
 
 - From: D187 (`rules/working-agreements.md`, `rules/setup.md`, `templates/gate.conf`).
-- Do: in the project's own configs, set the worker count of each test, build and mutation tool that defaults to every core or all but one to at most half the cores (Vitest `maxWorkers: '50%'`, Jest `--maxWorkers=50%`, StrykerJS `concurrency: '50%'`, pytest-xdist `-n <half>`, Cargo `build.jobs` and `--test-threads`), give containers a `--cpus` limit, and start the `command` of `gate.conf` with `nice -n 10`. Commit the configs.
+- Do: in the project's own configs, set the worker count of each test, build and mutation tool that defaults to every core or all but one to at most half the cores (Vitest `maxWorkers: '50%'`, Jest `--maxWorkers=50%`, StrykerJS `concurrency: '50%'`, pytest-xdist `-n <half>`, Cargo `build.jobs` and `--test-threads`), give containers a `--cpus` limit, and start the `command` of `gate.conf` with `nice -n 10`, around all its steps when it has several (`nice -n 10 bash -c '<step> && <step>'`). Commit the configs.
 - Done when: `gate.conf`'s `command` starts with `nice -n 10`, and no tool the gate runs is left at its every-core default.
