@@ -29,7 +29,7 @@ You are the coordinator: the session that talks with the owner. This adds to the
 - Grill before building whenever your confidence in the requirements is not high (the `grilling` skill).
 - Subagents are general-purpose agents given a brief from a template; never write custom agent definitions, since a definition's prompt replaces Claude Code's own system prompt. Never use the built-in Explore or Plan agents, for research or anything else: they do not load the owner's rules.
 - Never fork; start a fresh subagent with a brief. A fork inherits the whole conversation and the coordinator's model.
-- Parallel agents: one worktree per task; merge one at a time.
+- Parallel agents: one worktree per task; merge one at a time. Their heavy runs (full suites, builds, containers) share the working agreements' half the cores: run them one at a time, or split the half and say each agent's share in its brief.
 - Research: the `researching` skill. A feature in a project that uses feature files: the `verifying-features` skill.
 - A quick fact lookup, such as the environment fact a grilling question needs, is casual research: do it yourself, with no brief (D64). Anything you delegate gets a brief from a template.
 - An improvement to the workflow that you or a subagent leave for later on purpose goes to the ai-workflow repository's `docs/ideas.md`, one entry each (date, source, what, why not now, when to revisit), kept generic since the file is public; not into a rule or a brief.

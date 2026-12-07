@@ -51,7 +51,7 @@ Background: <the facts you need, each marked `(checked: <source>)` or `(memory)`
 6. Function shape, both ways: each function does one thing at one level of detail. Too big: over the linter's limits (`templates/function-limits.md`) without a stated reason. Too split: a single-use helper that only passes its arguments on, or a name that hides no real detail; fold it back in.
 7. Commits: Conventional Commits, one logical change each, bodies that say why.
 
-Run the gate yourself if you can (`<command>`); report what you ran. Do not edit files or push.
+Run the gate yourself if you can (`<command>`), niced and on at most half the cores like any heavy run (the working agreements), and not while another full run is going; report what you ran. Do not edit files or push.
 
 ## Verdict
 
