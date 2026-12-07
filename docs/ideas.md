@@ -90,3 +90,17 @@ Improvements to the workflow left for later on purpose. Each entry says where it
 - What: the same scan here: a `pre-commit` hook over the staged files and a scan of the tracked files in `make test lint`.
 - Why not now: this repository holds rules, templates and scripts, with no credentials and no `.env`, and a scanner would be its first dependency beyond bash, git and ShellCheck. Which scanner suits a repository without a package manager (a single binary) is not researched.
 - Revisit when: a scanner is chosen for the first project without Node.js, or a secret is found in this repository's history.
+
+## 12. Review checklists without filling the main context
+
+- Date: 2026-12-07
+- Source: a pre-PR checklist (about 40 items, general plus security) run by hand in one long session on three stacked PRs. Each pass pulled whole diffs, test output and reports into the main context; a reviewer that ran in the same worktree as a test hardener even saw files change under it. Owner (instruction, 2026-12-07): "You dont need to build it but I want to have a TODO there".
+- What: go through every checklist item safely while the main session keeps only the verdicts.
+  - [ ] Mechanical checks first, as a plain script with no model: file sizes, locale files in step, `version` and `last_reviewed_at` headers changed together, real-looking emails in test data, new-tab links without a hint, coverage-ignore and placeholder text added. A first version exists as a personal script and found real hits on its first run.
+  - [ ] One fresh agent per group of checklist items (logic, tests, docs, registers and personal data, merge and migrations and CI, UI and locales, two security groups, PR text). Each reads only the diff and its items and returns a fixed `ID | result | evidence` table.
+  - [ ] A second pass that tries to refute every "pass" with thin evidence, so nothing passes on a guess.
+  - [ ] Code, not a model, checks that every checklist ID came back once, and reruns the missing ones.
+  - [ ] Agents that change files to prove a test goes red run alone, after the read-only groups, or in their own worktree.
+  - [ ] Pushes gated too, not only PR create and ready: a push to a branch with an open PR, draft included, needs a report for the pushed commit. Taken up in the owner's personal setup on 2026-12-07; not yet in this repository's hooks.
+- Why not now: the checklist itself still changes weekly, and a fan-out costs about ten agent runs per PR; the owner wants the manual version to settle first.
+- Revisit when: the checklist has gone a few weeks without new items, or a long session loses track of an item it had checked.
