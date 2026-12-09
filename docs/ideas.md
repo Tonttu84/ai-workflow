@@ -104,3 +104,11 @@ Improvements to the workflow left for later on purpose. Each entry says where it
   - [ ] Pushes gated too, not only PR create and ready: a push to a branch with an open PR, draft included, needs a report for the pushed commit. Taken up in the owner's personal setup on 2026-12-07; not yet in this repository's hooks.
 - Why not now: the checklist itself still changes weekly, and a fan-out costs about ten agent runs per PR; the owner wants the manual version to settle first.
 - Revisit when: the checklist has gone a few weeks without new items, or a long session loses track of an item it had checked.
+
+## 13. Ask an agent to prove or disprove, not to confirm
+
+- Date: 2026-12-09
+- Source: an AI team lead at another company, passed on by the owner (2026-12-09): asking the AI to prove or disprove a claim is "apparently very useful". Owner (instruction, 2026-12-09): "we can work it in later note it down".
+- What: phrase review, research and verification briefs as "prove or disprove: <claim>" instead of "check that <claim>" or "is <claim> true?", so the agent looks for evidence on both sides and has a disproof as an equally good answer, not only a confirmation. Candidates: `templates/review-brief.md`, `templates/research-brief.md`, the `verifying-features` skill, and the refuting pass of idea 12.
+- Why not now: it is one second-hand report, untried in this workflow, and it changes the wording of several briefs at once; how much it adds over the reviews' planted-bug canaries is not measured.
+- Revisit when: a brief is next reworded, or a review or verification passes a claim that turns out false (an escape), so the two phrasings can be tried on the same claim.
