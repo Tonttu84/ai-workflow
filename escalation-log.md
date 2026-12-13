@@ -196,3 +196,9 @@ When the task ends, append its outcome as a new line at the bottom of the file. 
   whose job is to refuse, the brief should ask for a mutant run on every
   refusal path, and the plan should include the first real use, since two
   of the defects showed only there.
+
+### 2026-12-13: home-automation box, a second cloud vendor adapter behind an existing seam
+
+- Model and effort: opus, high
+- Task: add an adapter for a second heat-pump vendor whose cloud has two separate services (an older polling one and a newer push one), both reached through Home Assistant integrations that the box sets up headless over HA's config-flow API, with the household choosing the service at setup; map the vendor's fan speeds, setpoint limits and modes onto the box's vendor-neutral controls.
+- Why it is hard for an AI: both integrations and their libraries are newer than the model's training, so every fact about entity names, fan-mode words, setpoint limits, login flows and reauth must come from the pinned source, not memory; one of them logs in by scraping a web login page, so a wrong assumption fails only against the real cloud. The existing seam has invariant tests that keep vendor words out of the rest of the code, and the fail-warm rules (never switch the unit off in winter; a write the unit never shows is retried) must hold for a vendor whose entity stays "available" with stale values when the unit drops off its Wi-Fi. No real unit is reachable from the build machine, so the tests are against fakes built from the source, and the first real proof comes at the household.
