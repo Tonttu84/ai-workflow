@@ -104,3 +104,11 @@ Improvements to the workflow left for later on purpose. Each entry says where it
   - [ ] Pushes gated too, not only PR create and ready: a push to a branch with an open PR, draft included, needs a report for the pushed commit. Taken up in the owner's personal setup on 2026-12-07; not yet in this repository's hooks.
 - Why not now: the checklist itself still changes weekly, and a fan-out costs about ten agent runs per PR; the owner wants the manual version to settle first.
 - Revisit when: the checklist has gone a few weeks without new items, or a long session loses track of an item it had checked.
+
+## 13. More for heavy local work than half the cores and nice
+
+- Date: 2026-11-29
+- Source: D187 and D188. A run of this repository's suite with 4 jobs at niceness 10 on an 8-core Windows machine still kept the CPU at a mean of 92% busy, with the virus scanner using about one and a half cores, since it scans each new process at its own priority.
+- What: a machine-wide lock or queue so that parallel agents' heavy runs take turns, instead of each one trusting its brief; a check that a project's gate and test configs keep to the half; a way to lower the priority of work inside WSL or a container VM, which `nice` on the Windows side may not reach (not checked); scanner exclusions for the test scratch folders, which would cut the scanner's share.
+- Why not now: the rule and the defaults come first, and their effect is not yet known from use. Exclusions weaken a security control on the owner's machine: that is the owner's call, and a change of its own.
+- Revisit when: the owner reports the machine slow again during a run, or two agents' heavy runs collide.

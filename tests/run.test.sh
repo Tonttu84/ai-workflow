@@ -2,9 +2,11 @@
 # Tests for tests/run.sh, the runner itself: a copy of it runs fixture
 # test files in a throwaway folder. A failing, killed, lost or missing
 # file fails the run, the output keeps the files' order, TEST_JOBS=1 runs
-# one file at a time, more jobs run files at the same time, the default
-# leaves one core free, and TEST_TIMES=1 adds the job count and each
-# file's time.
+# one file at a time, more jobs run files at the same time, and
+# TEST_TIMES=1 adds the job count and each file's time. By default the
+# runner runs half as many files at once as there are cores, each at
+# niceness 10 (or at its own when that is higher), so a run leaves the
+# owner's machine responsive: the owner's own programs come first.
 set -u
 # shellcheck source=tests/lib.sh
 . "$(dirname "$0")/lib.sh"
@@ -301,9 +303,9 @@ check "the slow file took at least its sleep" \
   grep -qE '^run\.sh: tests/b\.test\.sh took ([2-9]|[1-9][0-9]+) s$' "$TMP/err"
 check "and the log on stdout is the same" cmp -s "$TMP/out.plain" "$TMP/out"
 
-# --- the default job count is the cores minus one, at least one, so the
-# machine keeps a core free; TEST_JOBS overrides it. A fake getconf on
-# PATH gives the core count.
+# --- the default job count is half the cores, rounded down, at least
+# one, so a run leaves the owner's machine responsive; TEST_JOBS
+# overrides it. A fake getconf on PATH gives the core count.
 fixtures
 fixture a 'echo a ran'
 mkdir -p "$TMP/cores"
@@ -316,11 +318,134 @@ jobs_with() {
   runs TEST_TIMES=1 PATH="$TMP/cores:$PATH" "$@"
   sed -n 's/^run\.sh: running \([0-9]*\) files at a time$/\1/p' "$TMP/err"
 }
-check "8 cores: 7 jobs" test "$(jobs_with 8)" = 7
+check "8 cores: 4 jobs" test "$(jobs_with 8)" = 4
+check "4 cores: 2 jobs" test "$(jobs_with 4)" = 2
+check "3 cores: 1 job" test "$(jobs_with 3)" = 1
 check "2 cores: 1 job" test "$(jobs_with 2)" = 1
 check "1 core: 1 job" test "$(jobs_with 1)" = 1
 check "TEST_JOBS overrides the cores" test "$(jobs_with 8 TEST_JOBS=8)" = 8
+check "TEST_JOBS=7 with 8 cores: 7 jobs" test "$(jobs_with 8 TEST_JOBS=7)" = 7
 check "and the run passes (cores)" status 0
+
+# --- each file runs at niceness 10, or at the runner's own when that is
+# already 10 or more. nice -n adds to the runner's niceness, so the
+# runner adds only what it lacks: a runner at 10, as when the runner
+# runs this file, must not push its files to 19. A fake nice on PATH
+# prints a niceness when called alone (or fails, as BSD's does) and,
+# called as nice -n <k> <command>..., logs <k> and runs the command. A
+# fake ps beside it prints '  3' when asked for the runner's niceness,
+# so a runner that read ps before nice gets the wrong number.
+fixtures
+fixture a 'echo a ran'
+fixture b 'echo b ran'
+mkdir -p "$TMP/nice"
+# fake_nice <niceness | fails>: the fake nice in $TMP/nice
+fake_nice() {
+  local alone="echo '$1'"
+  [ "$1" != fails ] || alone="echo 'usage: nice [-n increment] utility [argument ...]' >&2; exit 1"
+  cat > "$TMP/nice/nice" << EOF
+#!/bin/sh
+if [ "\$#" -eq 0 ]; then $alone; exit; fi
+[ "\$1" = -n ] || { echo "fake nice: not -n: \$*" >&2; exit 125; }
+echo "\$2" >> "$TMP/nice.log"
+shift 2
+exec "\$@"
+EOF
+  chmod +x "$TMP/nice/nice"
+}
+# fake_ps <answers | fails>: the fake ps in $TMP/nice; called as ps -o
+# nice= -p <the runner's PID> it prints '  3', as ps pads it, unless it
+# fails; called any other way it fails
+fake_ps() {
+  local answer="echo '  3'"
+  [ "$1" != fails ] || answer='exit 1'
+  cat > "$TMP/nice/ps" << EOF
+#!/bin/sh
+if [ "\$*" = "-o nice= -p \$(cat "$TMP/runner.pid")" ]; then $answer; exit; fi
+echo "fake ps: not the runner's niceness: \$*" >&2
+exit 1
+EOF
+  chmod +x "$TMP/nice/ps"
+}
+# niced_with <what nice alone gives> <what ps gives>: runs the copy with
+# the fake nice and ps; $TMP/nice.log then holds the -n of each start
+niced_with() {
+  fake_nice "$1"
+  fake_ps "$2"
+  rm -f "$TMP/nice.log"
+  runs TEST_JOBS=2 PATH="$TMP/nice:$PATH"
+}
+# started_with [<k>]: both files started with nice -n <k>, or, with no
+# argument, both started without nice
+started_with() {
+  local want=
+  [ "$#" -eq 0 ] || want=$(printf '%s\n%s' "$1" "$1")
+  [ "$(cat "$TMP/nice.log" 2> /dev/null)" = "$want" ]
+}
+niced_with 0 answers
+check "niceness 0: the run passes" status 0
+check "niceness 0: each file starts with nice -n 10" started_with 10
+niced_with 4 answers
+check "niceness 4: the run passes" status 0
+check "niceness 4: each file starts with nice -n 6" started_with 6
+niced_with 10 answers
+check "niceness 10: the run passes" status 0
+check "niceness 10: the files start without nice, never at 19" started_with
+check "niceness 10: and both files ran" said 'b ran'
+niced_with 15 answers
+check "niceness 15: the run passes" status 0
+check "niceness 15: the files start without nice" started_with
+niced_with -5 answers
+check "niceness -5: the run passes" status 0
+check "niceness -5: each file starts with nice -n 15" started_with 15
+niced_with fails answers
+check "nice alone fails, ps says 3: the run passes" status 0
+check "nice alone fails, ps says 3: each file starts with nice -n 7" started_with 7
+niced_with fails fails
+check "neither nice nor ps gives a number: the run passes" status 0
+check "neither nice nor ps gives a number: each file starts with nice -n 10" started_with 10
+
+# With no nice on PATH the files run as before. The PATH is a folder of
+# wrappers for only what the runner and these files call, each running
+# the real command by its full path.
+mkdir -p "$TMP/nonice"
+for c in bash cat dirname getconf mkfifo mktemp mv rm sed sleep sort tail wc; do
+  p=$(command -v "$c") || continue
+  printf '#!/bin/sh\nexec "%s" "$@"\n' "$p" > "$TMP/nonice/$c"
+  chmod +x "$TMP/nonice/$c"
+done
+no_nice() { env PATH="$TMP/nonice" bash -c '! command -v nice' > /dev/null 2>&1; }
+check "the trimmed PATH has no nice" no_nice
+runs TEST_JOBS=2 PATH="$TMP/nonice"
+check "with no nice on PATH the run passes" status 0
+check "with no nice on PATH both files ran" test "$(cat "$TMP/out")" = "$(printf '%s\n' \
+  'a ran' 'b ran' 'all tests passed')"
+
+# With the real nice a file runs at the larger of 10 and this file's own
+# niceness: 0 -> 10 when this file runs alone, 10 -> 10 (not 19) when the
+# runner runs it. The fixture reads its niceness as this file does.
+# niceness: the niceness of the shell that calls it, from nice alone or
+# else ps; empty when neither gives one
+niceness() {
+  local n
+  n=$(nice 2> /dev/null)
+  n=${n//[[:space:]]/}
+  [[ $n =~ ^-?[0-9]+$ ]] || n=$(ps -o nice= -p "$$" 2> /dev/null)
+  n=${n//[[:space:]]/}
+  [[ $n =~ ^-?[0-9]+$ ]] || n=
+  printf '%s\n' "$n"
+}
+fixtures
+fixture a "$(declare -f niceness)
+echo \"niceness: \$(niceness)\""
+own=$(niceness)
+check "this file reads its own niceness ('$own')" test -n "$own"
+want=10
+if [ -n "$own" ] && [ "$own" -gt 10 ]; then want=$own; fi
+runs TEST_JOBS=1
+check "the real nice: the run passes" status 0
+check "the real nice: the file runs at niceness $want (this file at '$own', the file at '$(
+  sed -n 's/^niceness: //p' "$TMP/out")')" test "$(sed -n 's/^niceness: //p' "$TMP/out")" = "$want"
 
 # --- no test files is not a pass
 fixtures

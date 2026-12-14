@@ -89,3 +89,9 @@ Each entry is a heading `## YYYY-MM-DD: <what>`, dated by the change, then three
 - From: D183 and D184 (`rules/working-agreements.md`, `rules/setup.md`).
 - Do: in a repository of the owner's that works through pull requests, turn squash and rebase merging off: `gh api -X PATCH repos/OWNER/REPO -F allow_merge_commit=true -F allow_squash_merge=false -F allow_rebase_merge=false`. Change the project's `AGENTS.md` where it squash-merges (the Kind line, any rule of its own) to a merge commit, and any command or doc of its own that runs `gh pr merge --squash`. Keep the fetch of pull-request refs where the history already holds squash merges. The setting of the 2026-11-10 entry above, the PR title as the squash subject, no longer matters.
 - Done when: `gh api repos/OWNER/REPO --jq '.allow_squash_merge, .allow_rebase_merge'` prints `false` twice, and no rule in the project's `AGENTS.md` squash-merges.
+
+## 2026-11-29: Heavy local work on half the cores, at a lowered priority (D187)
+
+- From: D187 (`rules/working-agreements.md`, `rules/setup.md`, `templates/gate.conf`).
+- Do: in the project's own configs, set the worker count of each test, build and mutation tool that defaults to every core or all but one to at most half the cores (Vitest `maxWorkers: '50%'`, Jest `--maxWorkers=50%`, StrykerJS `concurrency: '50%'`, pytest-xdist `-n <half>`, Cargo `build.jobs` and `--test-threads`), give containers a `--cpus` limit, and start the `command` of `gate.conf` with `nice -n 10`, around all its steps when it has several (`nice -n 10 bash -c '<step> && <step>'`). Commit the configs.
+- Done when: `gate.conf`'s `command` starts with `nice -n 10`, and no tool the gate runs is left at its every-core default.
